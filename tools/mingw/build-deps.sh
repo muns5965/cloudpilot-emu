@@ -37,7 +37,7 @@ fetch() {
 }
 
 echo "=== zlib $ZLIB_VERSION ==="
-fetch "https://zlib.net/fossils/zlib-$ZLIB_VERSION.tar.gz" zlib.tar.gz
+fetch "https://github.com/madler/zlib/releases/download/v$ZLIB_VERSION/zlib-$ZLIB_VERSION.tar.gz" zlib.tar.gz
 tar xf zlib.tar.gz
 make -C "zlib-$ZLIB_VERSION" -f win32/Makefile.gcc -j"$JOBS" \
     PREFIX="$TRIPLE-" CC="$CC" AR="$AR" RC="$WINDRES" libz.a
