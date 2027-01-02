@@ -1,7 +1,3 @@
-#include "CellVicProbe.h"
-#include "EmCPU68K.h"
-#include <cstdlib>
-#include <cstdio>
 /* -*- mode: C++; tab-width: 4 -*- */
 /* ===================================================================== *\
         Copyright (c) 2000-2001 Palm, Inc. or its subsidiaries.
@@ -16,6 +12,13 @@
 \* ===================================================================== */
 
 #include "EmRegsEZ.h"
+#ifdef CELLVIC
+    #include <cstdio>
+    #include <cstdlib>
+
+    #include "CellVicProbe.h"
+    #include "EmCPU68K.h"
+#endif
 
 #include <cmath>
 
@@ -631,7 +634,11 @@ void EmRegsEZ::SetSubBankHandlers(void) {
     INSTALL_HANDLER(StdRead, NullWrite, maskID);
     INSTALL_HANDLER(StdRead, NullWrite, swID);
 
+#ifdef CELLVIC
     INSTALL_HANDLER(StdRead, csASelectWrite, csAGroupBase);
+#else
+    INSTALL_HANDLER(StdRead, StdWrite, csAGroupBase);
+#endif
     INSTALL_HANDLER(StdRead, StdWrite, csBGroupBase);
     INSTALL_HANDLER(StdRead, StdWrite, csCGroupBase);
     INSTALL_HANDLER(StdRead, StdWrite, csDGroupBase);
@@ -789,7 +796,8 @@ uint32 EmRegsEZ::GetAddressRange(void) { return kMemorySize; }
 // is in its own separate function instead of being inline.
 
 void EmRegsEZ::Cycle(uint64 systemCycles, Bool sleeping) {
-    if (getenv("CELLVIC_PEN") && cvProbePenChanged) {
+#ifdef CELLVIC
+    if (cvProbePenChanged) {
         cvProbePenChanged=false;
         auto pending=READ_REGISTER(intPendingHi);
         if(cvProbePenDown) pending|=hwrEZ328IntHiPen;
@@ -798,6 +806,7 @@ void EmRegsEZ::Cycle(uint64 systemCycles, Bool sleeping) {
         UpdateInterrupts();
         fprintf(stderr,"PEN irq down=%d mask=%04x pending=%04x PC=%08x\n",cvProbePenDown,READ_REGISTER(intMaskHi),pending,gCPU68K->GetPC());
     }
+#endif
     if (unlikely(afterLoad)) {
         DispatchPwmChange();
         afterLoad = false;
@@ -1384,15 +1393,17 @@ uint32 EmRegsEZ::portXDataRead(emuptr address, int) {
     // Mush everything together.
 
     uint8 result = output | input | intFn;
-    if (getenv("CELLVIC_GPIO") && port=='D' && gCPU68K->GetPC()<0x122) {
+#ifdef CELLVIC
+    if (port=='D' && gCPU68K->GetPC()<0x122) {
         static int gpioReads=0;
         if (++gpioReads<12) fprintf(stderr,"boot GPIO D original=%02x -> %02x\n",result,result|0x10);
-        if (getenv("CELLVIC_NORMAL") && gCPU68K->GetPC() < 0x108) result &= ~0x10;
+        if (gCPU68K->GetPC() < 0x108) result &= ~0x10;
         else result |= 0x10;
     }
-    if (getenv("CELLVIC_GPIO") && port=='D' && gCPU68K->GetPC()>=0x0800069c && gCPU68K->GetPC()<=0x080006a2) result |= 8;
-    if (getenv("CELLVIC_GPIO") && port=='D' && gCPU68K->GetPC()>=0x080007ac && gCPU68K->GetPC()<=0x080007b2) result |= 0x10;
-    if (getenv("CELLVIC_GPIO") && port=='D' && gCPU68K->GetPC()>=0x080007d2 && gCPU68K->GetPC()<=0x080007d8) result |= 1;
+    if (port=='D' && gCPU68K->GetPC()>=0x0800069c && gCPU68K->GetPC()<=0x080006a2) result |= 8;
+    if (port=='D' && gCPU68K->GetPC()>=0x080007ac && gCPU68K->GetPC()<=0x080007b2) result |= 0x10;
+    if (port=='D' && gCPU68K->GetPC()>=0x080007d2 && gCPU68K->GetPC()<=0x080007d8) result |= 1;
+#endif
 
     // If this is port D, flip the bits if the POLARITY register says to.
     // (!!! Does this inversion apply only to input bits?  That is, the
@@ -1486,7 +1497,9 @@ void EmRegsEZ::csASelectWrite(emuptr address, int size, uint32 value) {
     // Get the current value.
 
     uint16 csASelect = READ_REGISTER(csASelect);
+#ifdef CELLVIC
     uint16 oldBase = READ_REGISTER(csAGroupBase);
+#endif
 
     // Do a standard update of the register.
 
@@ -1494,7 +1507,12 @@ void EmRegsEZ::csASelectWrite(emuptr address, int size, uint32 value) {
 
     // Check to see if the unprotected memory range changed.
 
-    if ((csASelect & SIZ) != (READ_REGISTER(csASelect) & SIZ) || (getenv("CELLVIC_REMAP") && (oldBase != READ_REGISTER(csAGroupBase) || ((csASelect ^ READ_REGISTER(csASelect)) & EN)))) {
+#ifdef CELLVIC
+    if ((csASelect & SIZ) != (READ_REGISTER(csASelect) & SIZ) ||
+        oldBase != READ_REGISTER(csAGroupBase) || ((csASelect ^ READ_REGISTER(csASelect)) & EN)) {
+#else
+    if ((csASelect & SIZ) != (READ_REGISTER(csASelect) & SIZ)) {
+#endif
         EmAssert(gSession);
         gSession->ScheduleResetBanks();
     }
@@ -1728,7 +1746,9 @@ void EmRegsEZ::spiMasterControlWrite(emuptr address, int size, uint32 value) {
         // If the SPI is hooked up to something, talk with it.
 
         EmSPISlave* spiSlave = this->GetSPISlave();
-        if (getenv("CELLVIC_TRACE")) { static int n=0; if(++n<=35) fprintf(stderr,"SPI cmd=%04x ctrl=%04x PB=%02x slave=%d\n",spiMasterData,spiMasterControl,READ_REGISTER(portBData),spiSlave!=nullptr); }
+#ifdef CELLVIC
+        if (cvTrace()) { static int n=0; if(++n<=35) fprintf(stderr,"SPI cmd=%04x ctrl=%04x PB=%02x slave=%d\n",spiMasterData,spiMasterControl,READ_REGISTER(portBData),spiSlave!=nullptr); }
+#endif
         if (spiSlave) {
             // Write out the old data, read in the new data.
 
@@ -1745,7 +1765,9 @@ void EmRegsEZ::spiMasterControlWrite(emuptr address, int size, uint32 value) {
                 (newData & newBitsMask);
 
             WRITE_REGISTER(spiMasterData, spiMasterData);
-            if (getenv("CELLVIC_TRACE")) { static int n=0; if(++n<=35) fprintf(stderr,"SPI result=%04x\n",spiMasterData); }
+#ifdef CELLVIC
+            if (cvTrace()) { static int n=0; if(++n<=35) fprintf(stderr,"SPI result=%04x\n",spiMasterData); }
+#endif
         }
 
         // Assert the interrupt and clear the exchange bit.
@@ -2592,9 +2614,14 @@ void EmRegsEZ::UpdateTimer() {
 
         uint16 tcmp = READ_REGISTER(tmr1Compare);
 
-        bool freeCV = getenv("CELLVIC_RAW") && (READ_REGISTER(tmr1Control) & hwrEZ328TmrControlFreeRun);
+#ifdef CELLVIC
+        // free running: compare when the count passes the value, across the wrap
+        bool freeRun = READ_REGISTER(tmr1Control) & hwrEZ328TmrControlFreeRun;
         uint32 distance = uint16(tcmp - (updatedCounter - ticks));
-        if (freeCV ? ticks >= (distance ? distance : 65536u) : updatedCounter >= tcmp) {
+        if (freeRun ? ticks >= (distance ? distance : 65536u) : updatedCounter >= tcmp) {
+#else
+        if (updatedCounter >= tcmp) {
+#endif
             // Flag the occurrence of the successful comparison.
             WRITE_REGISTER(tmr1Status, READ_REGISTER(tmr1Status) | hwrEZ328TmrStatusCompare);
 

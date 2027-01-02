@@ -200,9 +200,6 @@ SOURCE_CXX_NATIVE = \
 	emulator/assert_native.cpp \
 	emulator/stacktrace.cpp
 
-ifeq ($(CELLVIC),1)
-SOURCE_CXX_NATIVE = $(SOURCE_CXX) emulator/assert_native.cpp emulator/stacktrace.cpp cellvic_boot_probe.cpp
-endif
 SOURCE_C_EMCC = $(SOURCE_C)
 SOURCE_CXX_EMCC = \
 	$(SOURCE_CXX) \
@@ -224,11 +221,18 @@ OBJECTS_EXTRA_TEST = ../common/libcommon.a
 OBJECTS_EXTRA_EMCC = ../common/libcommon-wasm.a ../skins/libskin-wasm.a
 
 BINARY_NATIVE = cloudpilot-emu$(EXE_SUFFIX)
-ifeq ($(CELLVIC),1)
-BINARY_NATIVE = cellvic
-endif
 BINARY_EMCC = cloudpilot_web.wasm
 BINARY_TEST = test/test
+
+# CELLVIC=1 builds the CellVic probe: CellVic code is compiled in only here, and
+# its objects are kept apart from those of the Palm emulator.
+ifeq ($(CELLVIC),1)
+SOURCE_CXX_NATIVE = $(SOURCE_CXX) emulator/assert_native.cpp emulator/stacktrace.cpp cellvic_boot_probe.cpp
+OBJECTS_EXTRA_NATIVE = ../common/libcommon-cellvic.a
+BINARY_NATIVE = cellvic
+BUILDDIR_NATIVE = .build-cellvic
+CFLAGS_COMMON += -DCELLVIC
+endif
 
 include ../Makefile.common
 

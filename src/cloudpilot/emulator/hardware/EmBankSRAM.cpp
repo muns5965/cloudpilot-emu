@@ -1,4 +1,3 @@
-#include <cstdlib>
 /* -*- mode: C++; tab-width: 4 -*- */
 /* ===================================================================== *\
         Copyright (c) 1998-2001 Palm, Inc. or its subsidiaries.
@@ -168,8 +167,9 @@ void EmBankSRAM::SetBankHandlers(void) {
 
     Memory::InitializeBanks(EmHAL::EnableRAM() ? gAddressBank : gAddressBankDisabled,
                             EmMemBankIndex(gMemoryStart), numBanks);
-    if (getenv("CELLVIC_RAM_ALIAS"))
-        Memory::InitializeBanks(gAddressBank, EmMemBankIndex(0x02000000), numBanks);
+#ifdef CELLVIC
+    Memory::InitializeBanks(gAddressBank, EmMemBankIndex(0x02000000), numBanks);
+#endif
 }
 
 // ---------------------------------------------------------------------------

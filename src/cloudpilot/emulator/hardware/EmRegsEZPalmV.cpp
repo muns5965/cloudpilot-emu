@@ -1,4 +1,3 @@
-#include <cstdlib>
 /* -*- mode: C++; tab-width: 4 -*- */
 /* ===================================================================== *\
         Copyright (c) 2000-2001 Palm, Inc. or its subsidiaries.
@@ -142,7 +141,9 @@ void EmRegsEZPalmV::GetKeyInfo(int* numRows, int* numCols, uint16* keyMap, Bool*
 // ---------------------------------------------------------------------------
 
 EmSPISlave* EmRegsEZPalmV::GetSPISlave(void) {
-    if (getenv("CELLVIC_ADC")) return (READ_REGISTER(portBData)&1)==0?fSPISlaveADC:nullptr;
+#ifdef CELLVIC
+    return (READ_REGISTER(portBData) & 1) == 0 ? fSPISlaveADC : nullptr;
+#endif
     if ((READ_REGISTER(portGData) & hwrEZPortGADCOff) == 0) {
         return fSPISlaveADC;
     }

@@ -33,9 +33,6 @@ SOURCE_CXX_NATIVE = 				\
 	$(SOURCE_CXX)					\
 	Cli.cpp
 
-ifeq ($(CELLVIC),1)
-SOURCE_CXX_NATIVE = $(SOURCE_CXX)
-endif
 SOURCE_C_EMCC = $(SOURCE_C)
 SOURCE_CXX_EMCC = $(SOURCE_CXX)
 
@@ -58,6 +55,13 @@ SOURCE_CXX_TEST = 					\
 LIBRARY_NATIVE = libcommon.a
 LIBRARY_EMCC = libcommon-wasm.a
 BINARY_TEST = test/test
+
+# The CellVic build keeps its own objects and library apart from the usual ones.
+ifeq ($(CELLVIC),1)
+SOURCE_CXX_NATIVE = $(SOURCE_CXX)
+LIBRARY_NATIVE = libcommon-cellvic.a
+BUILDDIR_NATIVE = .build-cellvic
+endif
 
 include ../Makefile.common
 

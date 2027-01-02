@@ -1,4 +1,3 @@
-#include <cstdlib>
 /* -*- mode: C++; tab-width: 4 -*- */
 /* ===================================================================== *\
         Copyright (c) 2000-2001 Palm, Inc. or its subsidiaries.
@@ -562,8 +561,10 @@ Bool EmCPU68K::ExecuteStoppedLoop(uint32 maxCycles) {
             }
         }
 
-        if (regs.stopped && gSession->IsPowerOn() && !getenv("CELLVIC_RAW"))
+#ifndef CELLVIC  // its system sleeps longer than this as a matter of course
+        if (regs.stopped && gSession->IsPowerOn())
             logPrintf("WARNING: CPU failed to wake up after %u cycles", cyclesToNextInterrupt);
+#endif
 
         if (fCurrentCycles >= maxCycles) return true;
 

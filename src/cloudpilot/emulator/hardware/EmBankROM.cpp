@@ -14,10 +14,14 @@
 #include "EmBankROM.h"
 
 #include <memory>
-#include <cstdlib>
-#include <cstring>
+#ifdef CELLVIC
+    #include <cstring>
+#endif
 
 #include "Byteswapping.h"  // ByteswapWords
+#ifdef CELLVIC
+    #include "CellVicProbe.h"
+#endif
 #include "EmCPU68K.h"      // gCPU68K
 #include "EmCommon.h"
 #include "EmHAL.h"          // EmHAL
@@ -55,6 +59,7 @@ static EmAddressBank gROMAddressBank = {
     EmBankROM::GetRealAddress, EmBankROM::ValidAddress, nullptr,
     EmBankROM::AddOpcodeCycles};
 
+#ifdef CELLVIC
 static uint8 cvExtraROM[65540];
 static EmAddressBank cvExtraBank = {
     [](emuptr a)->uint32{return EmMemDoGet32(cvExtraROM+(a&0xffff));},
@@ -67,6 +72,7 @@ static EmAddressBank cvExtraBank = {
     [](emuptr a,uint32 n)->int{return (a&0xffff)+n<=65536;},
     nullptr, EmBankROM::AddOpcodeCycles
 };
+#endif
 static uint32 gROMBank_Size;
 static uint32 gManagedROMSize;
 static uint32 gROMImage_Size;
@@ -116,7 +122,13 @@ bool EmBankROM::Initialize(size_t len, const uint8* buffer) {
  *
  ***********************************************************************/
 
-void EmBankROM::Reset(Bool hardwareReset) { if (hardwareReset && getenv("CELLVIC_RAW")) gROMMemoryStart=0; }
+#ifdef CELLVIC
+void EmBankROM::Reset(Bool hardwareReset) {
+    if (hardwareReset) gROMMemoryStart = 0;
+}
+#else
+void EmBankROM::Reset(Bool /*hardwareReset*/) {}
+#endif
 
 /***********************************************************************
  *
@@ -161,15 +173,13 @@ void EmBankROM::SetBankHandlers(void) {
     uint32 last_bank = EmMemBankIndex(EmBankROM::GetMemoryStart() + gManagedROMSize - 1);
 
     Memory::InitializeBanks(gROMAddressBank, first_bank, last_bank - first_bank + 1);
-    if(getenv("CELLVIC_EXTRA_ROM")) {
-        memset(cvExtraROM,0xff,sizeof(cvExtraROM));
-        if(getenv("CELLVIC_EMPTY_EXTRA_TABLE")) {
-            EmMemDoPut32(cvExtraROM+0x1fc,0x09000400);
-            EmMemDoPut8(cvExtraROM+0x400,'S');
-            EmMemDoPut8(cvExtraROM+0x401,'E');
-        }
-        Memory::InitializeBanks(cvExtraBank, EmMemBankIndex(0x09000000),1);
-    }
+#ifdef CELLVIC
+    memset(cvExtraROM, 0xff, sizeof(cvExtraROM));
+    EmMemDoPut32(cvExtraROM + 0x1fc, 0x09000400);
+    EmMemDoPut8(cvExtraROM + 0x400, 'S');
+    EmMemDoPut8(cvExtraROM + 0x401, 'E');
+    Memory::InitializeBanks(cvExtraBank, EmMemBankIndex(0x09000000), 1);
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -316,7 +326,8 @@ void EmBankROM::InvalidAccess(emuptr address, long size, Bool forRead) {}
  ***********************************************************************/
 
 bool EmBankROM::LoadROM(size_t len, const uint8* buffer) {
-    if (getenv("CELLVIC_RAW") && len > 12 && memcmp(buffer+8,"JTEL",4)==0) {
+#ifdef CELLVIC
+    if (len > 12 && memcmp(buffer + 8, "JTEL", 4) == 0) {
         gROMImage_Size = len;
         gROMMemoryStart = 0;
         gROMBank_Size = ::NextPowerOf2(len);
@@ -325,15 +336,12 @@ bool EmBankROM::LoadROM(size_t len, const uint8* buffer) {
         memcpy(raw.get(), buffer, len);
         ByteswapWords(raw.get(), gROMBank_Size);
         gROM_Memory = raw.release();
-        if (const char* marker=getenv("CELLVIC_BOOT_MARKER")) {
-            uint32 value=strtoul(marker,nullptr,16);
-            EmMemDoPut32(gROM_Memory+0x30,value);
-            fprintf(stderr,"Virtual flash boot marker=%08x\n",value);
-        }
-        gROMBank_Mask = gROMBank_Size-1;
+        EmMemDoPut32(gROM_Memory + 0x30, cvBootMarker);  // the virtual flash's boot marker
+        gROMBank_Mask = gROMBank_Size - 1;
         return true;
     }
 
+#endif
     // Make sure the file is big enough to have a card header.
 
     if (len < EmProxyCardHeaderType::GetSize()) return false;

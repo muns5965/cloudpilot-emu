@@ -13,18 +13,11 @@
 #include "CellVicProbe.h"
 
 // Experimental PDXK 1.5I configuration. The Palm Vx backend supplies EZ and 8 MiB.
-static void configureCellVic() {
-  for (auto key : {"CELLVIC_RAW","CELLVIC_RAM_ALIAS","CELLVIC_GPIO","CELLVIC_REMAP",
-                   "CELLVIC_ADC","CELLVIC_PEN","CELLVIC_NORMAL","CELLVIC_EXTRA_ROM",
-                   "CELLVIC_EMPTY_EXTRA_TABLE"}) setenv(key,"1",1);
-  setenv("CELLVIC_BOOT_MARKER","0a520052",1);
-}
 int main(int argc,char** argv) {
   if(argc<2) return 2;
   std::ifstream in(argv[1],std::ios::binary);
   std::vector<unsigned char> data((std::istreambuf_iterator<char>(in)),{});
   if(data.size()!=1037950 || memcmp(data.data()+8,"JTEL",4)) return 2;
-  configureCellVic();
   auto* rom=new uint8[data.size()];
   memcpy(rom,data.data(),data.size());
   fprintf(stderr,"ROM %zu bytes\n",data.size());
