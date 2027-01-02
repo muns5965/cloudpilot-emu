@@ -1,3 +1,5 @@
+#include "CellVicProbe.h"
+#include <cstdlib>
 /* -*- mode: C++; tab-width: 4 -*- */
 /* ===================================================================== *\
         Copyright (c) 2000-2001 Palm, Inc. or its subsidiaries.
@@ -269,6 +271,14 @@ void EmSPISlaveADS784x::ProcessCommand(uint8 command) {
     int channel = (command & kChannelBits) >> 4;
 
     EmAssert(channel >= 0 && channel <= 7);
+    if (getenv("CELLVIC_ADC") && channel==1) {
+        unsigned value=(cvProbePenDown? (1023-cvProbeRawY)*4:4095);
+        fPendingResult=value<<4; fHavePending=true; return;
+    }
+    if (getenv("CELLVIC_PEN") && channel==5 && cvProbePenDown) {
+        unsigned value=(1023-cvProbeRawX)*4;
+        fPendingResult=value<<4; fHavePending=true; return;
+    }
 
     switch (fChannelUse[channel]) {
         case kChannelPenX:
@@ -279,6 +289,7 @@ void EmSPISlaveADS784x::ProcessCommand(uint8 command) {
 
         case kChannelBattery7843:
         case kChannelBattery7846: {
+            if (getenv("CELLVIC_ADC")) { result=0x0fff; break; }
             /*
                     The current batterly level is read with the following:
 

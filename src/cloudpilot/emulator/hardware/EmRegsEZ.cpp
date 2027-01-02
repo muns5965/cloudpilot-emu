@@ -1,3 +1,7 @@
+#include "CellVicProbe.h"
+#include "EmCPU68K.h"
+#include <cstdlib>
+#include <cstdio>
 /* -*- mode: C++; tab-width: 4 -*- */
 /* ===================================================================== *\
         Copyright (c) 2000-2001 Palm, Inc. or its subsidiaries.
@@ -627,7 +631,7 @@ void EmRegsEZ::SetSubBankHandlers(void) {
     INSTALL_HANDLER(StdRead, NullWrite, maskID);
     INSTALL_HANDLER(StdRead, NullWrite, swID);
 
-    INSTALL_HANDLER(StdRead, StdWrite, csAGroupBase);
+    INSTALL_HANDLER(StdRead, csASelectWrite, csAGroupBase);
     INSTALL_HANDLER(StdRead, StdWrite, csBGroupBase);
     INSTALL_HANDLER(StdRead, StdWrite, csCGroupBase);
     INSTALL_HANDLER(StdRead, StdWrite, csDGroupBase);
@@ -785,6 +789,15 @@ uint32 EmRegsEZ::GetAddressRange(void) { return kMemorySize; }
 // is in its own separate function instead of being inline.
 
 void EmRegsEZ::Cycle(uint64 systemCycles, Bool sleeping) {
+    if (getenv("CELLVIC_PEN") && cvProbePenChanged) {
+        cvProbePenChanged=false;
+        auto pending=READ_REGISTER(intPendingHi);
+        if(cvProbePenDown) pending|=hwrEZ328IntHiPen;
+        else pending&=~hwrEZ328IntHiPen;
+        WRITE_REGISTER(intPendingHi,pending);
+        UpdateInterrupts();
+        fprintf(stderr,"PEN irq down=%d mask=%04x pending=%04x PC=%08x\n",cvProbePenDown,READ_REGISTER(intMaskHi),pending,gCPU68K->GetPC());
+    }
     if (unlikely(afterLoad)) {
         DispatchPwmChange();
         afterLoad = false;
@@ -1371,6 +1384,15 @@ uint32 EmRegsEZ::portXDataRead(emuptr address, int) {
     // Mush everything together.
 
     uint8 result = output | input | intFn;
+    if (getenv("CELLVIC_GPIO") && port=='D' && gCPU68K->GetPC()<0x122) {
+        static int gpioReads=0;
+        if (++gpioReads<12) fprintf(stderr,"boot GPIO D original=%02x -> %02x\n",result,result|0x10);
+        if (getenv("CELLVIC_NORMAL") && gCPU68K->GetPC() < 0x108) result &= ~0x10;
+        else result |= 0x10;
+    }
+    if (getenv("CELLVIC_GPIO") && port=='D' && gCPU68K->GetPC()>=0x0800069c && gCPU68K->GetPC()<=0x080006a2) result |= 8;
+    if (getenv("CELLVIC_GPIO") && port=='D' && gCPU68K->GetPC()>=0x080007ac && gCPU68K->GetPC()<=0x080007b2) result |= 0x10;
+    if (getenv("CELLVIC_GPIO") && port=='D' && gCPU68K->GetPC()>=0x080007d2 && gCPU68K->GetPC()<=0x080007d8) result |= 1;
 
     // If this is port D, flip the bits if the POLARITY register says to.
     // (!!! Does this inversion apply only to input bits?  That is, the
@@ -1464,6 +1486,7 @@ void EmRegsEZ::csASelectWrite(emuptr address, int size, uint32 value) {
     // Get the current value.
 
     uint16 csASelect = READ_REGISTER(csASelect);
+    uint16 oldBase = READ_REGISTER(csAGroupBase);
 
     // Do a standard update of the register.
 
@@ -1471,7 +1494,7 @@ void EmRegsEZ::csASelectWrite(emuptr address, int size, uint32 value) {
 
     // Check to see if the unprotected memory range changed.
 
-    if ((csASelect & SIZ) != (READ_REGISTER(csASelect) & SIZ)) {
+    if ((csASelect & SIZ) != (READ_REGISTER(csASelect) & SIZ) || (getenv("CELLVIC_REMAP") && (oldBase != READ_REGISTER(csAGroupBase) || ((csASelect ^ READ_REGISTER(csASelect)) & EN)))) {
         EmAssert(gSession);
         gSession->ScheduleResetBanks();
     }
@@ -1705,6 +1728,7 @@ void EmRegsEZ::spiMasterControlWrite(emuptr address, int size, uint32 value) {
         // If the SPI is hooked up to something, talk with it.
 
         EmSPISlave* spiSlave = this->GetSPISlave();
+        if (getenv("CELLVIC_TRACE")) { static int n=0; if(++n<=35) fprintf(stderr,"SPI cmd=%04x ctrl=%04x PB=%02x slave=%d\n",spiMasterData,spiMasterControl,READ_REGISTER(portBData),spiSlave!=nullptr); }
         if (spiSlave) {
             // Write out the old data, read in the new data.
 
@@ -1721,6 +1745,7 @@ void EmRegsEZ::spiMasterControlWrite(emuptr address, int size, uint32 value) {
                 (newData & newBitsMask);
 
             WRITE_REGISTER(spiMasterData, spiMasterData);
+            if (getenv("CELLVIC_TRACE")) { static int n=0; if(++n<=35) fprintf(stderr,"SPI result=%04x\n",spiMasterData); }
         }
 
         // Assert the interrupt and clear the exchange bit.
@@ -2567,7 +2592,9 @@ void EmRegsEZ::UpdateTimer() {
 
         uint16 tcmp = READ_REGISTER(tmr1Compare);
 
-        if (updatedCounter >= tcmp) {
+        bool freeCV = getenv("CELLVIC_RAW") && (READ_REGISTER(tmr1Control) & hwrEZ328TmrControlFreeRun);
+        uint32 distance = uint16(tcmp - (updatedCounter - ticks));
+        if (freeCV ? ticks >= (distance ? distance : 65536u) : updatedCounter >= tcmp) {
             // Flag the occurrence of the successful comparison.
             WRITE_REGISTER(tmr1Status, READ_REGISTER(tmr1Status) | hwrEZ328TmrStatusCompare);
 
