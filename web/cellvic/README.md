@@ -10,5 +10,8 @@ Not done: saving the device's state (a reload starts anew), the rest of the silk
 programs can stay white in this emulator), hardware keys,
 sound. One application per boot.
 
+Touch: a short tap is sent as a 5 ms pulse (longer ones make the ROM repaint popups
+over and over); moving or holding for 350 ms is sent as a pen kept down.
+
 `node web/cellvic/test.js ROM.bin [app.cvx] [outdir]` runs the same build
 without a browser.

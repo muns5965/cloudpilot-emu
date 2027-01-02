@@ -65,7 +65,7 @@ function frame(now) {
   last = now;
   Module._cvFrame(ms);
   held += ms;
-  // a quick tap must stay down long enough for the system to sample it
+  // after a drag or a hold the pen stays down long enough to be sampled
   if (release && held >= 120) { Module._cvTouch(0, ...release); release = null; }
   draw();
   requestAnimationFrame(frame);
@@ -77,6 +77,7 @@ function boot(bytes) {
     const p = give(bytes), ok = Module._cvStart(p, bytes.length);
     Module._free(p);
     if (!ok) return say('PDXK 1.5I ROM이 아닙니다');
+    Module._cvFrame(500);  // let the launcher finish before the first short tap
     running = true;
     say('실행 중');
     last = performance.now();
@@ -89,15 +90,55 @@ function point(e) {
   const clamp = (v) => Math.max(0, Math.min(159, Math.floor(v)));
   return [clamp((e.clientX - r.left) * 160 / r.width), clamp((e.clientY - r.top) * 160 / r.height)];
 }
-canvas.onpointerdown = (e) => {
-  if (!running) return;
-  canvas.setPointerCapture(e.pointerId);
-  release = null;
+// A touch held for a while makes the ROM repeat it and repaint popups again and
+// again, so a tap goes as a 5 ms pulse. Nothing is sent until it is known what
+// the finger does: lifted (tap), moved (drag) or kept down (hold).
+const MOVE = 3, HOLD = 350;  // dots of the LCD, ms
+let touch = null;            // { id, at, down, timer }
+
+function tap(at) {
+  if (!running || release) return;
+  Module._cvTouch(1, ...at);
+  Module._cvFrame(5);
+  Module._cvTouch(0, ...at);
+  Module._cvFrame(12);
+}
+function press() {           // from here on it is a drag or a hold
+  clearTimeout(touch.timer);
+  touch.down = true;
   held = 0;
-  Module._cvTouch(1, ...point(e));
+  Module._cvTouch(1, ...touch.at);
+}
+canvas.onpointerdown = (e) => {
+  if (!running || !e.isPrimary || e.button !== 0 || touch || release) return;
+  canvas.setPointerCapture(e.pointerId);
+  touch = { id: e.pointerId, at: point(e), down: false };
+  touch.timer = setTimeout(press, HOLD);
 };
-canvas.onpointermove = (e) => { if (running && e.buttons) Module._cvTouch(2, ...point(e)); };
-canvas.onpointerup = canvas.onpointercancel = (e) => { if (running) release = point(e); };
+canvas.onpointermove = (e) => {
+  if (!touch || touch.id !== e.pointerId) return;
+  const to = point(e);
+  if (!touch.down) {
+    if (Math.max(Math.abs(to[0] - touch.at[0]), Math.abs(to[1] - touch.at[1])) <= MOVE) return;
+    press();
+  }
+  Module._cvTouch(2, ...to);
+};
+canvas.onpointerup = (e) => {
+  if (!touch || touch.id !== e.pointerId) return;
+  clearTimeout(touch.timer);
+  if (touch.down) release = point(e); else tap(touch.at);
+  touch = null;
+};
+// the system took the finger away: no tap, and the pen must not stay down
+function cancel() {
+  if (!touch) return;
+  clearTimeout(touch.timer);
+  if (touch.down) release = touch.at;
+  touch = null;
+}
+canvas.onpointercancel = cancel;
+window.addEventListener('blur', cancel);
 
 const ROMSIZE = 1037950;
 
@@ -143,13 +184,7 @@ $('app').onchange = async (e) => {
   say(err ? `앱 실행 실패 (${err})` : f.name);
 };
 for (const b of document.querySelectorAll('[data-at]')) {
-  b.onclick = () => {
-    if (!running) return;
-    const at = b.dataset.at.split(',').map(Number);
-    held = 0;
-    release = at;  // let go after the usual time, as a quick tap does
-    Module._cvTouch(1, ...at);
-  };
+  b.onclick = () => { if (!touch) tap(b.dataset.at.split(',').map(Number)); };
 }
 $('reset').onclick = () => location.reload();
 
