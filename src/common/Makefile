@@ -61,6 +61,9 @@ ifeq ($(CELLVIC),1)
 SOURCE_CXX_NATIVE = $(SOURCE_CXX)
 LIBRARY_NATIVE = libcommon-cellvic.a
 BUILDDIR_NATIVE = .build-cellvic
+LIBRARY_EMCC = libcommon-cellvic-wasm.a
+BUILDDIR_EMCC = .build-cellvic-emcc
+DEPDIR_EMCC = .deps-cellvic-emcc
 endif
 
 include ../Makefile.common

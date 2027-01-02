@@ -232,6 +232,17 @@ OBJECTS_EXTRA_NATIVE = ../common/libcommon-cellvic.a
 BINARY_NATIVE = cellvic
 BUILDDIR_NATIVE = .build-cellvic
 CFLAGS_COMMON += -DCELLVIC
+SOURCE_CXX_EMCC = $(SOURCE_CXX) emulator/assert_emscripten.cpp cellvic_web.cpp
+OBJECTS_EXTRA_EMCC = ../common/libcommon-cellvic-wasm.a
+BINARY_EMCC = cellvic_web.wasm
+BUILDDIR_EMCC = .build-cellvic-emcc
+DEPDIR_EMCC = .deps-cellvic-emcc
+WEBIDL_BINDING_CXX =
+# one script with the wasm inside, so that the page also works as a local file
+LDFLAGS_EMCC = $(EMCC_OPT) -s SINGLE_FILE=1 -s ENVIRONMENT=web,node \
+	-s INITIAL_MEMORY=$(EMCC_INITIAL_MEMORY) -s ALLOW_MEMORY_GROWTH=1 \
+	-s ALLOW_TABLE_GROWTH=1 -s FILESYSTEM=0 -s TOTAL_STACK=1MB \
+	-s EXPORTED_FUNCTIONS=_malloc,_free -s EXPORTED_RUNTIME_METHODS=HEAPU8
 endif
 
 include ../Makefile.common

@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<title>셀빅 에뮬레이터</title>
+<style>
+body{margin:0;background:#222;color:#eee;font:16px sans-serif;text-align:center}
+canvas{width:min(100vw,75vh,640px);aspect-ratio:1;image-rendering:pixelated;background:#fff;touch-action:none;display:block;margin:0 auto}
+label,button{display:inline-block;margin:8px 4px;padding:10px 14px;border:1px solid #888;border-radius:6px;background:#333;color:#eee;font:inherit}
+input{display:none}
+#msg{padding:6px;min-height:1.4em}
+</style>
+</head>
+<body>
+<canvas id="lcd" width="160" height="160"></canvas>
+<div id="msg">준비 중…</div>
+<label>ROM 선택<input type="file" id="rom"></label>
+<label>CVX 실행<input type="file" id="app" accept=".cvx"></label>
+<button id="reset">다시 시작</button>
+<script src="../../src/cloudpilot/cellvic_web.js"></script>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const canvas = $('lcd'), ctx = canvas.getContext('2d');
+const say = (t) => { $('msg').textContent = t; };
+let running = false, appDone = false, last = 0, held = 0, release = null;
+
+// the ROM stays in this browser only, so that it is chosen once
+const store = (mode, run) => new Promise((ok, no) => {
+  const open = indexedDB.open('cellvic', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('files');
+  open.onerror = () => no(open.error);
+  open.onsuccess = () => {
+    const req = run(open.result.transaction('files', mode).objectStore('files'));
+    req.onsuccess = () => ok(req.result);
+    req.onerror = () => no(req.error);
+  };
+});
+
+function give(bytes) {
+  const p = Module._cvAlloc(bytes.length);
+  Module.HEAPU8.set(bytes, p);
+  return p;
+}
+
+function draw() {
+  const p = Module._cvScreen();
+  if (!p) return;
+  const w = Module._cvWidth(), h = Module._cvHeight();
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  ctx.putImageData(new ImageData(new Uint8ClampedArray(Module.HEAPU8.buffer, p, w * h * 4).slice(), w, h), 0, 0);
+}
+
+function frame(now) {
+  const ms = Math.min(50, Math.round(now - last));
+  last = now;
+  Module._cvFrame(ms);
+  held += ms;
+  // a quick tap must stay down long enough for the system to sample it
+  if (release && held >= 120) { Module._cvTouch(0, ...release); release = null; }
+  draw();
+  requestAnimationFrame(frame);
+}
+
+function boot(bytes) {
+  say('부팅 중…');
+  setTimeout(() => {
+    const p = give(bytes), ok = Module._cvStart(p, bytes.length);
+    Module._free(p);
+    if (!ok) return say('PDXK 1.5I ROM이 아닙니다');
+    running = true;
+    say('실행 중');
+    last = performance.now();
+    requestAnimationFrame(frame);
+  }, 30);
+}
+
+function point(e) {
+  const r = canvas.getBoundingClientRect();
+  const clamp = (v) => Math.max(0, Math.min(159, Math.floor(v)));
+  return [clamp((e.clientX - r.left) * 160 / r.width), clamp((e.clientY - r.top) * 160 / r.height)];
+}
+canvas.onpointerdown = (e) => {
+  if (!running) return;
+  canvas.setPointerCapture(e.pointerId);
+  release = null;
+  held = 0;
+  Module._cvTouch(1, ...point(e));
+};
+canvas.onpointermove = (e) => { if (running && e.buttons) Module._cvTouch(2, ...point(e)); };
+canvas.onpointerup = canvas.onpointercancel = (e) => { if (running) release = point(e); };
+
+$('rom').onchange = async (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  if (bytes.length !== 1037950) return say('PDXK 1.5I ROM(1,037,950바이트)을 골라 주세요');
+  await store('readwrite', (s) => s.put(bytes, 'rom')).catch(() => {});
+  if (running) return location.reload();
+  boot(bytes);
+};
+$('app').onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  if (!running) return say('먼저 ROM을 선택해 주세요');
+  if (appDone) return say('앱은 부팅마다 하나입니다. "다시 시작" 후 선택해 주세요');
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  const p = give(bytes), err = Module._cvApp(p, bytes.length);
+  Module._free(p);
+  appDone = true;
+  say(err ? `앱 실행 실패 (${err})` : f.name);
+};
+$('reset').onclick = () => location.reload();
+
+Module.onRuntimeInitialized = async () => {
+  const saved = await store('readonly', (s) => s.get('rom')).catch(() => null);
+  if (saved) boot(saved); else say('ROM 파일을 선택해 주세요');
+};
+</script>
+</body>
+</html>

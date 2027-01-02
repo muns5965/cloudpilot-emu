@@ -56,3 +56,7 @@ web/pwa/src/vz90-dal/
 libcommon-cellvic.a
 src/cloudpilot/cellvic
 cellvic-*/
+.build-cellvic-emcc/
+.deps-cellvic-emcc/
+cellvic_web.js
+libcommon-cellvic-wasm.a
