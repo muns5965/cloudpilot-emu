@@ -15,3 +15,7 @@ over and over); moving or holding for 350 ms is sent as a pen kept down.
 
 `node web/cellvic/test.js ROM.bin [app.cvx] [outdir]` runs the same build
 without a browser.
+
+The large Hangul font of the device is in its second flash, which is not in the
+ROM image. The emulator makes one from the ROM's 8x10 font; its shapes are not the
+original's. Large symbols and the other fonts of that flash are still missing.
