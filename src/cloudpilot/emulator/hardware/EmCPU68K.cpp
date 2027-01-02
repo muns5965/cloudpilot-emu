@@ -12,6 +12,11 @@
 \* ===================================================================== */
 
 #include "EmCPU68K.h"
+#ifdef CELLVIC
+    #include <cstdio>
+
+    #include "CellVicProbe.h"
+#endif
 
 #ifdef __EMSCRIPTEN__
     #include <emscripten.h>
@@ -796,6 +801,16 @@ void EmCPU68K::ProcessInterrupt(int32 interrupt) {
 // ---------------------------------------------------------------------------
 
 void EmCPU68K::ProcessException(ExceptionNumber exception) {
+#ifdef CELLVIC
+    // TRAP #1..#7 are the system calls, the function's number in D0. The probe's
+    // own stub at 0x7e0000 is left out.
+    if (cvApiLog && (int)exception >= 33 && (int)exception <= 39) {
+        uint32 pc = m68k_getpc();
+        if (pc < 0x08000000 && (pc < 0x7e0000 || pc >= 0x7e1000))
+            fprintf(stderr, "API %d,%u %06x\n", (int)exception - 32,
+                    (unsigned)(m68k_dreg(regs, 0) & 0xffff), (unsigned)pc);
+    }
+#endif
     if (isSettingUpExceptionFrame) {
         if (!gSession->IsNested()) gSession->ScheduleReset(EmSession::ResetType::soft);
 

@@ -66,12 +66,12 @@ int main(int argc,char** argv) {
     installed=true;
     std::ifstream f(argv[2],std::ios::binary);
     std::vector<unsigned char> v((std::istreambuf_iterator<char>(f)),{});
-    if(v.size()<48||v.size()>65536)return 4;
-    const unsigned base=0x7c0000, stub=0x7e0000;
+    if(v.size()<48||v.size()>0x1c0000)return 4;
+    const unsigned base=0x600000, stub=0x7e0000;
     for(unsigned j=0;j<v.size();j++)EmMemPut8(base+j,v[j]);
     unsigned app=EmMemGet32(base), rdb;
     unsigned code=EmMemGet32(base+20);
-    if(code<48 || code>v.size() || EmMemGet32(base+28)>65536-code ||
+    if(code<48 || code>v.size() || EmMemGet32(base+28)>0x10000 ||
        EmMemGet32(base+40)!=0x9c4db2f3 || EmMemGet32(base+44)!=0x01020304)return 4;
     // Scratch space in guest RAM, not reserved by the OS. One app per boot.
     // Save SR + D0-A6, call TRAP #7 via JSR (AppInstall / ChangeToApplication),
@@ -99,6 +99,7 @@ int main(int argc,char** argv) {
     };
     call(false);
     if(EmMemGet16(stub+102)!=0)return 6;
+    cvApiLog = getenv("CELLVIC_APILOG") != nullptr;
     if(y)call(true);
     if(EmMemGet16(stub+102)!=0)return 7;
   }

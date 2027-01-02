@@ -9,6 +9,10 @@ inline int cvProbeRawY;
 
 constexpr unsigned cvBootMarker = 0x0a520052;
 
+// Set by the probe as it launches an application, when CELLVIC_APILOG is in the
+// environment: every system call made from RAM is then written to stderr.
+inline bool cvApiLog;
+
 // CELLVIC_TRACE in the environment turns the SPI log on; looked up once.
 inline bool cvTrace() {
     static const bool on = std::getenv("CELLVIC_TRACE") != nullptr;
