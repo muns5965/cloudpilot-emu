@@ -9,6 +9,9 @@ extern "C" {
 
 EMSCRIPTEN_KEEPALIVE uint8* cvAlloc(int size) { return (uint8*)malloc(size); }
 
+// fonts for the next boot from an earlier firmware; 0 if it is not one
+EMSCRIPTEN_KEEPALIVE int cvFonts(uint8* data, int size) { return cvFont(data, size); }
+
 // boots and leaves the first setup as cellvic.py does, up to the launcher
 EMSCRIPTEN_KEEPALIVE int cvStart(uint8* rom, int size) {
   if (!cvBoot(rom, size)) return 0;

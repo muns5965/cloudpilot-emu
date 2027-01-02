@@ -7,6 +7,7 @@
 <style>
 body{margin:0;background:#222;color:#eee;font:16px sans-serif;text-align:center}
 canvas{width:min(100vw,75vh,640px);aspect-ratio:1;image-rendering:pixelated;background:#fff;touch-action:none;display:block;margin:0 auto}
+[hidden]{display:none!important}
 label,button{display:inline-block;margin:8px 4px;padding:10px 14px;border:1px solid #888;border-radius:6px;background:#333;color:#eee;font:inherit}
 input{display:none}
 #keys button{margin:6px 2px 0;padding:10px 12px}
@@ -24,6 +25,8 @@ input{display:none}
 </div>
 <div id="msg">준비 중…</div>
 <label>ROM 선택<input type="file" id="rom"></label>
+<label>글꼴 파일(선택)<input type="file" id="font"></label>
+<button id="nofont" hidden>글꼴 해제</button>
 <label>CVX 실행<input type="file" id="app" accept=".cvx"></label>
 <button id="reset">다시 시작</button>
 <script src="../../src/cloudpilot/cellvic_web.js"></script>
@@ -141,16 +144,17 @@ canvas.onpointercancel = cancel;
 window.addEventListener('blur', cancel);
 
 const ROMSIZE = 1037950;
+const FONTSIZE = 1006640;  // CVOS 1.1.4, which holds the fonts
 
-// the entry of a zip which has the ROM's size, or null
-async function unzip(bytes) {
+// the entry of a zip which has the given size, or null
+async function unzip(bytes, size) {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
   const u16 = (o) => v.getUint16(o, true), u32 = (o) => v.getUint32(o, true);
   let end = bytes.length - 22;
   while (end >= 0 && u32(end) !== 0x06054b50) end--;
   if (end < 0) return null;
   for (let o = u32(end + 16), n = u16(end + 10); n--; o += 46 + u16(o + 28) + u16(o + 30) + u16(o + 32)) {
-    if (u32(o + 24) !== ROMSIZE) continue;
+    if (u32(o + 24) !== size) continue;
     const head = u32(o + 42), from = head + 30 + u16(head + 26) + u16(head + 28);
     const data = bytes.slice(from, from + u32(o + 20));
     if (u16(o + 10) === 0) return data;
@@ -165,11 +169,34 @@ $('rom').onchange = async (e) => {
   e.target.value = '';
   if (!f) return;
   let bytes = new Uint8Array(await f.arrayBuffer());
-  if (bytes.length !== ROMSIZE) bytes = await unzip(bytes).catch(() => null);
+  if (bytes.length !== ROMSIZE) bytes = await unzip(bytes, ROMSIZE).catch(() => null);
   if (!bytes) return say(`ROM이 아닙니다: ${f.name} (${f.size.toLocaleString()}바이트). 1,037,950바이트 .bin 또는 그것이 든 ZIP을 골라 주세요`);
   await store('readwrite', (s) => s.put(bytes, 'rom')).catch(() => {});
   if (running) return location.reload();
   boot(bytes);
+};
+function fonts(bytes) {
+  const p = give(bytes), ok = Module._cvFonts(p, bytes.length);
+  Module._free(p);
+  return ok;
+}
+// the font file is optional and, like the ROM, stays in this browser only
+$('font').onchange = async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  let bytes = new Uint8Array(await f.arrayBuffer());
+  if (bytes.length !== FONTSIZE) bytes = await unzip(bytes, FONTSIZE).catch(() => null) || bytes;
+  if (!fonts(bytes)) return say(`글꼴이 든 펌웨어(CVOS 1.1.4)가 아닙니다: ${f.name}`);
+  const saved = await store('readwrite', (s) => s.put(bytes, 'font')).then(() => true, () => false);
+  $('nofont').hidden = false;
+  if (!running) return say('글꼴을 읽었습니다. ROM 파일을 선택해 주세요');
+  if (!saved) return say('이 브라우저에는 글꼴을 저장할 수 없습니다');
+  location.reload();
+};
+$('nofont').onclick = async () => {
+  await store('readwrite', (s) => s.delete('font')).catch(() => {});
+  location.reload();
 };
 $('app').onchange = async (e) => {
   const f = e.target.files[0];
@@ -189,6 +216,8 @@ for (const b of document.querySelectorAll('[data-at]')) {
 $('reset').onclick = () => location.reload();
 
 Module.onRuntimeInitialized = async () => {
+  const font = await store('readonly', (s) => s.get('font')).catch(() => null);
+  if (font && fonts(font)) $('nofont').hidden = false;
   const saved = await store('readonly', (s) => s.get('rom')).catch(() => null);
   if (saved) boot(saved); else say('ROM 파일을 선택해 주세요');
 };

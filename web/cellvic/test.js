@@ -18,6 +18,7 @@ Module.onRuntimeInitialized = () => {
     fs.writeFileSync(`${out}/${name}.pgm`, Buffer.concat([Buffer.from(`P5\n${w} ${h}\n255\n`), grey]));
     console.log(name, w, h, new Set(grey).size, 'greys');
   };
+  if (process.env.FONT) console.log('fonts', Module._cvFonts(...give(process.env.FONT)));
   let t = Date.now();
   console.log('boot', Module._cvStart(...give(rom)), Date.now() - t, 'ms');
   shot('launcher');

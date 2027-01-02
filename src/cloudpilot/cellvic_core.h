@@ -13,6 +13,39 @@
 #include "Frame.h"
 #include "CellVicProbe.h"
 
+// finds the font table of that file; false if this is not such a file
+inline bool cvFont(const uint8* data, size_t size) {
+  static const uint16 dim[7][2] = {{10, 12}, {8, 10}, {10, 12}, {12, 12}, {12, 9}, {12, 11}};
+  auto be = [&](size_t o, int n) {
+    uint32 v = 0;
+    while (n--) v = v << 8 | data[o++];
+    return v;
+  };
+  if (size < 0x10000 || memcmp(data + 8, "JTEL", 4)) return false;
+  // entries of 10 bytes: address (the file is at 0x00a00000), number, width, height
+  for (size_t t = 0; t + 120 <= size; t += 2) {
+    int i = 0;
+    while (i < 12 && be(t + 10 * i + 4, 2) == uint32(i)) i++;
+    if (i < 12) continue;
+    for (i = 6; i < 12; i++)
+      if (be(t + 10 * i + 6, 2) != dim[i - 6][0] || be(t + 10 * i + 8, 2) != dim[i - 6][1]) break;
+    if (i < 12) continue;
+    // number and bytes of each font: Hangul, small and large symbols, then the
+    // two proportional ones (9 is empty)
+    static const struct { int id; size_t bytes; } take[] = {
+        {6, 2350 * 24}, {7, 376 * 10}, {8, 376 * 24}, {10, 952}, {11, 1200}};
+    std::vector<uint8> out;
+    for (auto f : take) {
+      size_t from = size_t(be(t + 10 * f.id, 4)) - 0xa00000;
+      if (from >= size || f.bytes > size - from) return false;
+      out.insert(out.end(), data + from, data + from + f.bytes);
+    }
+    cvFontFile = std::move(out);
+    return true;
+  }
+  return false;
+}
+
 inline void cvRun(int steps) {
   for (int i = 0; i < steps; i++) gSession->RunEmulation(10000);
 }

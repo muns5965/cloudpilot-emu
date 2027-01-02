@@ -60,18 +60,18 @@ static EmAddressBank gROMAddressBank = {
     EmBankROM::AddOpcodeCycles};
 
 #ifdef CELLVIC
-// The second flash of the device: the first 64 KB as the stub it was, the next
-// for the large Hangul font which is not in the ROM image.
-static uint8 cvExtraROM[2 * 65536 + 4];
+// The second flash of the device: the first 64 KB as the stub it was, the rest
+// for the fonts which are not in the ROM image.
+static uint8 cvExtraROM[4 * 65536 + 4];
 static EmAddressBank cvExtraBank = {
-    [](emuptr a)->uint32{return EmMemDoGet32(cvExtraROM+(a&0x1ffff));},
-    [](emuptr a)->uint32{return EmMemDoGet16(cvExtraROM+(a&0x1ffff));},
-    [](emuptr a)->uint32{return EmMemDoGet8(cvExtraROM+(a&0x1ffff));},
+    [](emuptr a)->uint32{return EmMemDoGet32(cvExtraROM+(a&0x3ffff));},
+    [](emuptr a)->uint32{return EmMemDoGet16(cvExtraROM+(a&0x3ffff));},
+    [](emuptr a)->uint32{return EmMemDoGet8(cvExtraROM+(a&0x3ffff));},
     [](emuptr a,uint32){gCPU68K->BusError(a,4,false);},
     [](emuptr a,uint32){gCPU68K->BusError(a,2,false);},
     [](emuptr a,uint32){gCPU68K->BusError(a,1,false);},
-    [](emuptr a)->uint8*{return cvExtraROM+(a&0x1ffff);},
-    [](emuptr a,uint32 n)->int{return (a&0x1ffff)+n<=2*65536;},
+    [](emuptr a)->uint8*{return cvExtraROM+(a&0x3ffff);},
+    [](emuptr a,uint32 n)->int{return (a&0x3ffff)+n<=4*65536;},
     nullptr, EmBankROM::AddOpcodeCycles
 };
 #endif
@@ -181,16 +181,31 @@ void EmBankROM::SetBankHandlers(void) {
     EmMemDoPut8(cvExtraROM + 0x400, 'S');
     EmMemDoPut8(cvExtraROM + 0x401, 'E');
     // Font 6 (0x09000024) is 10 by 12, 24 bytes a glyph, for the 2350 KS X 1001
-    // syllables. The ROM has them as font 5, 8 by 10 at 0x080ae9e2: widen each
-    // row by a dot to make them bold and leave a blank row above and below.
-    EmMemDoPut32(cvExtraROM + 0x24, 0x09010000);
-    memset(cvExtraROM + 0x10000, 0, 0x10000);
-    for (uint32 glyph = 0; glyph < 2350; glyph++)
-        for (uint32 y = 0; y < 10; y++) {
-            uint32 row = EmMemDoGet8(gROM_Memory + 0xae9e2 + glyph * 10 + y) << 8;
-            EmMemDoPut16(cvExtraROM + 0x10000 + glyph * 24 + 2 * (y + 1), row | (row >> 1));
+    // syllables; 7 and 8 are the small and large symbols, 10 and 11 two
+    // proportional fonts.
+    memset(cvExtraROM + 0x10000, 0, 0x30000);
+    if (!cvFontFile.empty()) {
+        // the fonts of an earlier firmware, packed by cvFont
+        const uint8* from = cvFontFile.data();
+        // number, address, bytes in the file, bytes the ROM may index
+        const uint32 font[][4] = {{6, 0x10000, 56400, 56400}, {7, 0x20000, 3760, 11280},
+                                  {8, 0x23000, 9024, 27072}, {10, 0x2a000, 952, 952},
+                                  {11, 0x2a400, 1200, 1200}};
+        for (auto& f : font) {
+            EmMemDoPut32(cvExtraROM + 0x24 + 4 * (f[0] - 6), 0x09000000 + f[1]);
+            for (uint32 i = 0; i < f[2]; i++) EmMemDoPut8(cvExtraROM + f[1] + i, *from++);
         }
-    Memory::InitializeBanks(cvExtraBank, EmMemBankIndex(0x09000000), 2);
+    } else {
+        // without it, the ROM's font 5, 8 by 10 at 0x080ae9e2: widen each row by
+        // a dot to make it bold and leave a blank row above and below
+        EmMemDoPut32(cvExtraROM + 0x24, 0x09010000);
+        for (uint32 glyph = 0; glyph < 2350; glyph++)
+            for (uint32 y = 0; y < 10; y++) {
+                uint32 row = EmMemDoGet8(gROM_Memory + 0xae9e2 + glyph * 10 + y) << 8;
+                EmMemDoPut16(cvExtraROM + 0x10000 + glyph * 24 + 2 * (y + 1), row | (row >> 1));
+            }
+    }
+    Memory::InitializeBanks(cvExtraBank, EmMemBankIndex(0x09000000), 4);
 #endif
 }
 

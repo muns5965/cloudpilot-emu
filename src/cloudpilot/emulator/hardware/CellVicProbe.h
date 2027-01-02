@@ -1,5 +1,6 @@
 #pragma once
 // Experimental CellVic PDXK 1.5I support, compiled in by CELLVIC=1 only.
+#include <vector>
 #include <cstdlib>
 
 inline bool cvProbePenDown;
@@ -18,3 +19,6 @@ inline bool cvTrace() {
     static const bool on = std::getenv("CELLVIC_TRACE") != nullptr;
     return on;
 }
+
+// fonts for the next boot, taken from an earlier firmware (see cvFont)
+inline std::vector<unsigned char> cvFontFile;
