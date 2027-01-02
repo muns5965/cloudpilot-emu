@@ -91,11 +91,33 @@ canvas.onpointerdown = (e) => {
 canvas.onpointermove = (e) => { if (running && e.buttons) Module._cvTouch(2, ...point(e)); };
 canvas.onpointerup = canvas.onpointercancel = (e) => { if (running) release = point(e); };
 
+const ROMSIZE = 1037950;
+
+// the entry of a zip which has the ROM's size, or null
+async function unzip(bytes) {
+  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+  const u16 = (o) => v.getUint16(o, true), u32 = (o) => v.getUint32(o, true);
+  let end = bytes.length - 22;
+  while (end >= 0 && u32(end) !== 0x06054b50) end--;
+  if (end < 0) return null;
+  for (let o = u32(end + 16), n = u16(end + 10); n--; o += 46 + u16(o + 28) + u16(o + 30) + u16(o + 32)) {
+    if (u32(o + 24) !== ROMSIZE) continue;
+    const head = u32(o + 42), from = head + 30 + u16(head + 26) + u16(head + 28);
+    const data = bytes.slice(from, from + u32(o + 20));
+    if (u16(o + 10) === 0) return data;
+    const out = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(out).arrayBuffer());
+  }
+  return null;
+}
+
 $('rom').onchange = async (e) => {
   const f = e.target.files[0];
+  e.target.value = '';
   if (!f) return;
-  const bytes = new Uint8Array(await f.arrayBuffer());
-  if (bytes.length !== 1037950) return say('PDXK 1.5I ROM(1,037,950바이트)을 골라 주세요');
+  let bytes = new Uint8Array(await f.arrayBuffer());
+  if (bytes.length !== ROMSIZE) bytes = await unzip(bytes).catch(() => null);
+  if (!bytes) return say(`ROM이 아닙니다: ${f.name} (${f.size.toLocaleString()}바이트). 1,037,950바이트 .bin 또는 그것이 든 ZIP을 골라 주세요`);
   await store('readwrite', (s) => s.put(bytes, 'rom')).catch(() => {});
   if (running) return location.reload();
   boot(bytes);
